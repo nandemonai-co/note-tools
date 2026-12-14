@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>商会｜投稿支援室</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:720px;padding:22px;font-family:system-ui,sans-serif;background:#fff;color:#514334}
+h1{font-size:24px;margin-bottom:4px}
+h2{font-size:20px}
+small{color:#776b5b}
+section{border:1px solid #ded6ca;border-radius:12px;padding:16px;margin:18px 0}
+textarea,input{font:inherit;width:100%;padding:12px;border:1px solid #ccc;border-radius:8px}
+textarea{min-height:140px;resize:vertical}
+button{width:100%;font:inherit;padding:14px;margin-top:10px;border:1px solid #cbbda5;border-radius:9px;background:#f8ead4;color:#514334}
+.primary{background:#514334;color:white}
+#preview{line-height:1.9;overflow-wrap:anywhere}
+#preview h2{margin-top:32px}
+#preview p{white-space:pre-wrap}
+#preview blockquote{border-left:3px solid #cbbda5;margin-left:0;padding-left:15px}
+#status{position:sticky;bottom:8px;background:#f8ead4;border-radius:8px;padding:12px}
+.figure{color:#876c48}
+label.check{display:flex;align-items:start;gap:8px;margin:12px 0}
+label.check input{width:auto}
+</style>
+</head>
+<body>
+
+<header>
+<h1>なんでもないもの商会</h1>
+<small>投稿支援室 v1.0・試験版</small>
+</header>
+
+<section>
+<h2>1. 原稿を読み込む</h2>
+<input type="file" id="file" accept=".md,.txt,text/plain,text/markdown">
+<p>またはMarkdownを貼り付け</p>
+<textarea id="source" placeholder="# 記事タイトル"></textarea>
+<button id="convert">原稿を変換する</button>
+<button id="test">テスト原稿を読み込む</button>
+<button id="clear">読み込んだ原稿を消去</button>
+</section>
+
+<section>
+<h2>2. 記事タイトル</h2>
+<input id="title">
+<button id="copyTitle">タイトルをコピー</button>
+</section>
+
+<section>
+<h2>3. 本文プレビュー</h2>
+<small id="count"></small>
+<div id="preview"></div>
+<button class="primary" id="copyBody">書式付き本文をコピー</button>
+</section>
+
+<section>
+<h2>4. 図解の挿入位置</h2>
+<div id="figures">原稿を読み込んでください。</div>
+<small>画像そのものはnoteで手動挿入します。</small>
+</section>
+
+<section>
+<h2>5. 投稿用タグ</h2>
+<textarea id="tags" placeholder="エッセイ、生成AI、日常"></textarea>
+<button id="copyTags">タグをコピー</button>
+</section>
+
+<section>
+<h2>6. 投稿前チェック</h2>
+<label class="check"><input type="checkbox">タイトル・本文の確認</label>
+<label class="check"><input type="checkbox">サムネイルの設定</label>
+<label class="check"><input type="checkbox">図解・参考資料の確認</label>
+<label class="check"><input type="checkbox">タグ・公開設定の確認</label>
+<label class="check"><input type="checkbox">匿名性・権利の確認</label>
+<label class="check"><input type="checkbox">本人の公開承認</label>
+</section>
+
+<p id="status" role="status">原稿を読み込んでください。</p>
+<small>原稿はブラウザ内で処理します。外部送信・永続保存・自動投稿は行いません。</small>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+function status(message){
+  $("status").textContent = message;
+}
+
+function safeURL(value){
+  try{
+    const url = new URL(value);
+    return ["https:","http:"].includes(url.protocol)
+      ? url.href : null;
+  }catch(e){return null;}
+}
+
+function inline(parent,text){
+  const pattern = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>]+)/g;
+  let last=0;
+  for(const match of text.matchAll(pattern)){
+    parent.append(document.createTextNode(
+      text.slice(last,match.index)
+    ));
+    const token=match[0];
+    let node;
+    if(token.startsWith("**")){
+      node=document.createElement("strong");
+      node.textContent=token.slice(2,-2);
+    }else if(token.startsWith("*")){
+      node=document.createElement("em");
+      node.textContent=token.slice(1,-1);
+    }else{
+      const link=token.match(/^\[([^\]]+)\]\((.+)\)$/);
+      const href=safeURL(link?link[2]:token);
+      if(href){
+        node=document.createElement("a");
+        node.href=href;
+        node.textContent=link?link[1]:token;
+      }else{
+        node=document.createTextNode(token);
+      }
+    }
+    parent.append(node);
+    last=match.index+token.length;
+  }
+  parent.append(document.createTextNode(text.slice(last)));
+}
+
+function convert(){
+  const original=$("source").value
+    .replace(/^\uFEFF/,"")
+    .replace(/\r\n?/g,"\n");
+
+  if(!original.trim()){
+    status("原稿がありません。");
+    return;
+  }
+
+  const lines=original.split("\n");
+  while(lines.length && !lines[0].trim())lines.shift();
+
+  const heading=lines[0]?.match(/^#\s+(.+)$/);
+  $("title").value=heading?heading[1]:"";
+  if(heading)lines.shift();
+
+  const preview=$("preview");
+  preview.replaceChildren();
+  const figures=[];
+  let paragraph=[];
+  let list=null;
+
+  function flush(){
+    if(!paragraph.length)return;
+    const p=document.createElement("p");
+    paragraph.forEach((line,i)=>{
+      if(i)p.append(document.createElement("br"));
+      inline(p,line);
+    });
+    preview.append(p);
+    paragraph=[];
+  }
+
+  for(const line of lines){
+    if(!line.trim()){
+      flush();list=null;continue;
+    }
+
+    const h=line.match(/^(#{1,6})\s+(.+)$/);
+    const bullet=line.match(/^[-*+]\s+(.+)$/);
+    const numbered=line.match(/^\d+\.\s+(.+)$/);
+
+    if(h){
+      flush();list=null;
+      const el=document.createElement(
+        "h"+Math.min(6,Math.max(2,h[1].length))
+      );
+      inline(el,h[2]);
+      preview.append(el);
+    }else if(/^([-*_])(?:\s*\1){2,}\s*$/.test(line)){
+      flush();list=null;
+      preview.append(document.createElement("hr"));
+    }else if(bullet||numbered){
+      flush();
+      const type=bullet?"UL":"OL";
+      if(!list||list.tagName!==type){
+        list=document.createElement(type.toLowerCase());
+        preview.append(list);
+      }
+      const li=document.createElement("li");
+      inline(li,(bullet||numbered)[1]);
+      list.append(li);
+    }else if(line.startsWith("> ")){
+      flush();list=null;
+      const q=document.createElement("blockquote");
+      inline(q,line.slice(2));
+      preview.append(q);
+    }else if(/^【図\d+/.test(line.trim())){
+      flush();list=null;
+      figures.push(line.trim());
+      const p=document.createElement("p");
+      p.className="figure";
+      p.textContent=line;
+      preview.append(p);
+    }else{
+      list=null;
+      paragraph.push(line);
+    }
+  }
+
+  flush();
+
+  $("figures").replaceChildren();
+  if(figures.length){
+    figures.forEach(value=>{
+      const p=document.createElement("p");
+      p.textContent=value;
+      $("figures").append(p);
+    });
+  }else{
+    $("figures").textContent="図解の指定はありません。";
+  }
+
+  $("count").textContent=
+    "本文原稿："+Array.from(lines.join("\n")).length+
+    "文字／図解："+figures.length+"点";
+
+  status(heading
+    ?"変換完了。プレビューを確認してください。"
+    :"変換完了。タイトルは手動入力してください。");
+}
+
+async function copyPlain(text,label){
+  try{
+    if(!text.trim())throw new Error("内容が空です");
+    await navigator.clipboard.writeText(text);
+    status(label+"をコピーしました。");
+  }catch(e){
+    status("コピー失敗："+e.message);
+  }
+}
+
+$("file").addEventListener("change",async e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+  try{
+    $("source").value=await file.text();
+    convert();
+  }catch(e){
+    status("読み込み失敗："+e.message);
+  }
+});
+
+$("convert").onclick=convert;
+
+$("copyTitle").onclick=()=>{
+  copyPlain($("title").value,"タイトル");
+};
+
+$("copyBody").onclick=async()=>{
+  try{
+    const preview=$("preview");
+    if(!preview.textContent.trim()){
+      throw new Error("本文が空です");
+    }
+    const item=new ClipboardItem({
+      "text/html":new Blob(
+        [preview.innerHTML],{type:"text/html"}
+      ),
+      "text/plain":new Blob(
+        [preview.innerText],{type:"text/plain"}
+      )
+    });
+    await navigator.clipboard.write([item]);
+    status("書式付き本文をコピーしました。");
+  }catch(e){
+    status("コピー失敗："+e.message);
+  }
+};
+
+$("copyTags").onclick=()=>{
+  const tags=$("tags").value
+    .split(/[\s、,，]+/)
+    .filter(Boolean)
+    .map(t=>"#"+t.replace(/^#+/,""))
+    .join(" ");
+  copyPlain(tags,"タグ");
+};
+
+$("test").onclick=()=>{
+  $("source").value=[
+    "# 投稿テスト",
+    "",
+    "これは通常の文章です。",
+    "",
+    "## 見出しのテスト",
+    "",
+    "**太字**と*斜体*のテスト。",
+    "",
+    "[noteへのリンク](https://note.com/)",
+    "",
+    "【図1：挿入位置のテスト】",
+    "",
+    "---",
+    "",
+    "ここが文章の末尾です。"
+  ].join("\n");
+  $("tags").value="テスト、エッセイ";
+  convert();
+};
+
+$("clear").onclick=()=>{
+  ["source","title","tags","file"].forEach(
+    id=>$(id).value=""
+  );
+  $("preview").replaceChildren();
+  $("figures").textContent="原稿を読み込んでください。";
+  $("count").textContent="";
+  document.querySelectorAll('input[type="checkbox"]')
+    .forEach(el=>el.checked=false);
+  status("画面上の原稿を消去しました。クリップボードは消去されていません。");
+};
+</script>
+</body>
+</html>
