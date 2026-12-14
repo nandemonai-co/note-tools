@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商会｜書式付きコピー試験</title>
+<style>
+body {
+  font-family: sans-serif;
+  max-width: 600px;
+  margin: auto;
+  padding: 24px;
+  color: #514334;
+  background: #fff;
+}
+#sample {
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  padding: 20px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+button {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  margin: 12px 0;
+  font-size: 16px;
+  border: 1px solid #cbbda5;
+  border-radius: 10px;
+  background: #faf3e5;
+  color: #514334;
+}
+#status {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+</style>
+</head>
+<body>
+
+<h1>なんでもないもの商会</h1>
+<p>書式付きコピー試験 v0.1</p>
+
+<div id="sample">
+  <h2>見出しのテスト</h2>
+  <p>これは通常の文章です。</p>
+  <p><strong>これは太字です。</strong></p>
+  <p><em>これは斜体です。</em></p>
+  <p><a href="https://note.com/">noteへのリンク</a></p>
+  <p>ここが文章の末尾です。</p>
+</div>
+
+<button onclick="copyHTML()">
+  A：HTML形式でコピー
+</button>
+
+<button onclick="copySelection()">
+  B：選択範囲を自動コピー
+</button>
+
+<button onclick="selectText()">
+  C：全文を選択
+</button>
+
+<p id="status">コピー方式を選んでください。</p>
+
+<script>
+const sample = document.getElementById("sample");
+const status = document.getElementById("status");
+
+async function copyHTML() {
+  try {
+    const item = new ClipboardItem({
+      "text/html": new Blob(
+        [sample.innerHTML],
+        {type: "text/html"}
+      ),
+      "text/plain": new Blob(
+        [sample.innerText],
+        {type: "text/plain"}
+      )
+    });
+    await navigator.clipboard.write([item]);
+    status.textContent = "A：コピー成功。noteに貼り付けてください。";
+  } catch (e) {
+    status.textContent = "A：失敗。" + e.message;
+  }
+}
+
+function selectText() {
+  const range = document.createRange();
+  range.selectNodeContents(sample);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  status.textContent = "C：全文を選択しました。コピーを試してください。";
+}
+
+function copySelection() {
+  selectText();
+  try {
+    const ok = document.execCommand("copy");
+    status.textContent = ok
+      ? "B：コピー成功。noteに貼り付けてください。"
+      : "B：コピー失敗。";
+  } catch (e) {
+    status.textContent = "B：失敗。" + e.message;
+  }
+}
+</script>
+
+</body>
+</html>
